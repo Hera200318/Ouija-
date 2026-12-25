@@ -10498,7 +10498,13 @@
       return;
     }
     const al = e.target.closest("[data-app-lang]");
-    if (al) { state.settings.appLang = al.getAttribute("data-app-lang"); saveState(); sfxSetting(); applyAppLang(); updateSettingsSubtitles(); return; }
+    if (al) {
+      const nl = al.getAttribute("data-app-lang");
+      state.settings.appLang = nl; saveState(); sfxSetting(); applyAppLang(); updateSettingsSubtitles();
+      if (window.__ouijaBridge && window.__ouijaBridge.setLang) window.__ouijaBridge.setLang(nl);
+      if (window.__setWispLang) window.__setWispLang(nl);
+      return;
+    }
     const cl = e.target.closest("[data-card-lang]");
     if (cl) { state.settings.cardLang = cl.getAttribute("data-card-lang"); saveState(); sfxSetting(); applyAppLang(); updateSettingsSubtitles(); return; }
     const crl = e.target.closest("[data-crystal-lang]");
@@ -13791,7 +13797,10 @@
     window.triggerMammadtoExit = triggerAppExit;
 
     if (exitBtn) exitBtn.addEventListener("click", () => triggerAppExit("warn"));
-    if (headerExitBtn) headerExitBtn.addEventListener("click", () => triggerAppExit("header"));
+    if (headerExitBtn) headerExitBtn.addEventListener("click", () => {
+      try { silenceOnExit(); } catch {}
+      window.location.href = "https://hera200318.github.io/the-silly-oracle-/";
+    });
 
     if (reopenBtn) reopenBtn.addEventListener("click", () => {
       if (exitScr) exitScr.classList.remove("is-open");
@@ -15514,6 +15523,24 @@
     const nm = (cfg.petName && cfg.petName.trim()) ? cfg.petName.trim() : "Wisp";
     return String(str || "").replace(/\bHener\b/g, nm);
   }
+  function getActiveLangCode() {
+    const oc = window.__ouijaBridge && window.__ouijaBridge.get ? window.__ouijaBridge.get() : null;
+    if (oc && (oc.lang === "en" || oc.lang === "tl" || oc.lang === "ilo")) return oc.lang;
+    const al = window.state && window.state.settings && window.state.settings.appLang;
+    if (al === "en" || al === "tl" || al === "ilo") return al;
+    return (cfg.lang === "tl" || cfg.lang === "ilo") ? cfg.lang : "en";
+  }
+  window.__getActiveMammadtoLang = getActiveLangCode;
+  window.__setWispLang = function(lang) {
+    if (lang === "en" || lang === "tl" || lang === "ilo") {
+      cfg.lang = lang;
+      try { saveCfg(); applyAppearance(); } catch (_) {}
+    } else if (lang === "auto") {
+      const al = window.state && window.state.settings && window.state.settings.appLang;
+      cfg.lang = (al === "tl" || al === "ilo") ? al : "en";
+      try { saveCfg(); applyAppearance(); } catch (_) {}
+    }
+  };
   function pickLine(key, forceCat = null) {
     const route = {
       hello: "hello", welcome_back: "hello", idle: "idle", sleepy: "idle",
@@ -15524,7 +15551,8 @@
       crystal_tease: "user", magic: "user", magic_off: "user", teleport: "user",
       feed_fav: "user", feed_ok: "user", milestone: "user"
     };
-    const langBank = WISP_LINES[cfg.lang] || WISP_LINES.en;
+    const activeLang = getActiveLangCode();
+    const langBank = WISP_LINES[activeLang] || WISP_LINES.en;
     const bankKey = route[key] || (key === "saved" || key === "history" ? key : "user");
     const choices = langBank[bankKey] || langBank.user;
     let choice = choices[Math.floor(Math.random() * choices.length)];
@@ -15552,13 +15580,14 @@
         const u = new SpeechSynthesisUtterance(text.replace(/[\u{1F300}-\u{1FAFF}]/gu, ""));
         u.rate = eff === "evil" ? 0.96 : (eff === "bad" ? 1.06 : 1.12);
         u.pitch = eff === "evil" ? 0.86 : (eff === "bad" ? 1.05 : 1.24);
-        const wantedLang = cfg.lang === "tl" ? "fil-PH" : (cfg.lang === "ilo" ? "ilo-PH" : "en-US");
+        const ttsCode = getActiveLangCode();
+        const wantedLang = ttsCode === "tl" ? "fil-PH" : (ttsCode === "ilo" ? "ilo-PH" : "en-US");
         const availableVoices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
         const prefix = wantedLang.toLowerCase().split("-")[0];
         const matchedVoice = availableVoices.find(v => String(v.lang || "").toLowerCase().startsWith(wantedLang.toLowerCase()))
-          || (cfg.lang === "ilo" ? availableVoices.find(v => String(v.lang || "").toLowerCase().startsWith("fil-ph")) : null)
+          || (ttsCode === "ilo" ? availableVoices.find(v => String(v.lang || "").toLowerCase().startsWith("fil-ph")) : null)
           || availableVoices.find(v => String(v.lang || "").toLowerCase().startsWith(prefix));
-        u.lang = matchedVoice ? matchedVoice.lang : (cfg.lang === "ilo" ? "fil-PH" : wantedLang);
+        u.lang = matchedVoice ? matchedVoice.lang : (ttsCode === "ilo" ? "fil-PH" : wantedLang);
         if (matchedVoice) u.voice = matchedVoice;
         window.speechSynthesis.speak(u);
       } catch (_) {}
@@ -19510,7 +19539,7 @@
       lg.innerHTML = "";
       [["auto","Auto"],["en","English"],["tl","Tagalog"],["ilo","Ilocano"]].forEach(([id, lbl]) => {
         const b = document.createElement("button"); b.type = "button"; b.className = "opt-pill"; b.dataset.olan = id; b.textContent = lbl;
-        b.addEventListener("click", () => { ocfg.lang = id; saveOCfg(); applyOCfg(); });
+        b.addEventListener("click", () => { if (window.__ouijaBridge && window.__ouijaBridge.setLang) window.__ouijaBridge.setLang(id); else { ocfg.lang = id; saveOCfg(); applyOCfg(); } });
         lg.appendChild(b);
       });
     }
@@ -19806,7 +19835,33 @@
     save: () => saveOCfg(),
     apply: () => applyOCfg(),
     setCategory: (cat) => { ocfg.category = cat; saveOCfg(); applyOCfg(); },
-    setLang: (lang) => { ocfg.lang = lang; saveOCfg(); applyOCfg(); },
+    setLang: (lang) => {
+      ocfg.lang = lang;
+      saveOCfg();
+      applyOCfg();
+      const resolved = (lang === "tl" || lang === "ilo" || lang === "en") ? lang : "en";
+      try {
+        if (window.state && window.state.settings) {
+          window.state.settings.appLang = resolved;
+          if (lang === "tl" || lang === "ilo" || lang === "en") {
+            window.state.settings.cardLang = resolved;
+            window.state.settings.crystalLang = resolved;
+          }
+          if (typeof saveState === "function") saveState();
+          if (typeof applyAppLang === "function") applyAppLang();
+          if (typeof updateSettingsSubtitles === "function") updateSettingsSubtitles();
+        }
+      } catch (_) {}
+      try { if (typeof window.__setWispLang === "function") window.__setWispLang(lang); } catch (_) {}
+      try {
+        const confirmLine = {
+          en: "Language set to English! I'll speak and warn you in English now.",
+          tl: "Tagalog na ang wika! Magsasalita at magbababala ako sa Tagalog ngayon.",
+          ilo: "Ilocano ti pagsasaon! Agsarita ken agballaagak iti Ilocano itan."
+        }[resolved] || "Language updated!";
+        if (typeof window.__wispSpeak === "function") window.__wispSpeak(confirmLine, 3200, "curious", 0, false);
+      } catch (_) {}
+    },
     setSpeed: (spd) => { ocfg.speed = spd; saveOCfg(); applyOCfg(); },
     setFxFlags: (pro) => {
       if (!pro) return;
@@ -20633,83 +20688,220 @@
     ]
   };
 
-  const SUBJECTS = [
-    "your next text", "that sketchy plan", "your bank account", "your love life", "your crush",
-    "your Monday energy", "that weird gut feeling", "your sleep schedule", "your side hustle", "your group chat",
-    "your biggest secret", "tomorrow's weather", "your wild idea", "your ex's comeback arc", "your dinner decision",
-    "your wifi connection", "your dramatic overthinking", "your luck this week", "your weekend plans", "your ego",
-    "that impulse purchase", "your coffee addiction", "your boss's mood", "your unread messages", "your playlist vibe"
-  ];
-
-  const PUNCHLINES = {
-    good: [
-      "is about to accidentally turn out badass.", "actually slaps harder than expected.",
-      "will make you grin like an idiot.", "is finally paying off—don't fuck it up.",
-      "has main-character energy written all over it.", "is blessed by the chillest ghosts in heaven.",
-      "is a solid 10/10, no bullshit.", "will bring you free food or pure joy.",
-      "deserves a victory lap, you magnificent menace.", "is pure green flags from here on out.",
-      "might literally save your whole week.", "gets a huge hell-yeah from the spirits.",
-      "is going smoother than buttered toast.", "won't even give you a headache this time.",
-      "is lowkey the smartest move you've made all year.", "is giving rich-auntie energy soon."
+  const SUBJECTS_LANG = {
+    en: [
+      "your next text", "that sketchy plan", "your bank account", "your love life", "your crush",
+      "your Monday energy", "that weird gut feeling", "your sleep schedule", "your side hustle", "your group chat",
+      "your biggest secret", "tomorrow's weather", "your wild idea", "your ex's comeback arc", "your dinner decision",
+      "your wifi connection", "your dramatic overthinking", "your luck this week", "your weekend plans", "your ego",
+      "that impulse purchase", "your coffee addiction", "your boss's mood", "your unread messages", "your playlist vibe"
     ],
-    bad: [
-      "is a giant pile of crap waiting to explode.", "is gonna bite you right in the ass.",
-      "smells worse than week-old leftovers.", "will end with you saying 'I knew it.'",
-      "is fueled by pure delusion and bad vibes.", "needs to be thrown straight in the trash.",
-      "is giving 'texted my ex at 2am' energy.", "is a disaster wearing a cheap wig.",
-      "is gonna cost you either money or dignity.", "makes even the dead facepalm.",
-      "is basically a warning sign painted neon red.", "is cursed with awkward silence forever.",
-      "is a total clown show—skip the ticket.", "will definitely ruin your good shirt.",
-      "should come with a refund policy.", "is the dumbest plot twist since season 8."
+    tl: [
+      "ang susunod mong text", "yang delikadong plano mo", "ang laman ng wallet mo", "ang love life mo", "ang crush mo",
+      "ang energy mo ngayong Lunes", "yang kakaibang kutob mo", "ang tulog mong sira", "ang side hustle mo", "ang group chat niyo",
+      "ang pinakamalaking sikreto mo", "ang panahon bukas", "yang wild na ideya mo", "ang pagbabalik ng ex mo", "ang kakainin mo mamaya",
+      "ang wifi niyong mabagal", "ang overthinking mo", "ang swerte mo ngayong linggo", "ang weekend plans mo", "ang ego mo",
+      "yang budol sa online shop", "ang kape mo araw-araw", "ang mood ng boss mo", "ang unread messages mo", "ang tugtugan sa playlist mo"
     ],
-    evil: [
-      "is straight-up wicked—and honestly kinda funny.", "will summon pure chaos in the group chat.",
-      "has villain origin story written on it.", "is petty enough to impress a poltergeist.",
-      "is deliciously evil. Do it for the plot.", "will make three people block you before lunch.",
-      "has zero morals and 100% drama.", "is the kind of bullshit legends are made of.",
-      "would get you kicked out of heaven instantly.", "is chaotic neutral at its absolute filthiest.",
-      "is radiating cursed gremlin energy.", "will definitely end up as a screenshot.",
-      "is way too spicy for polite company.", "is a glorious dumpster fire in slow motion.",
-      "just made a vampire blush.", "is pure mischief—blame the ghost later."
-    ],
-    demon: [
-      "just woke up the damn underworld for nothing.", "is cursed as hell—light a candle right now.",
-      "has demon boss-music playing in the background.", "will haunt your phone battery at 1% forever.",
-      "is so unholy it tripped the cosmic smoke alarm.", "got flagged by three archangels and a priest.",
-      "is peak chaos—close the damn board before it escalates.", "made the shadows clap sarcastically.",
-      "is one bad decision away from a horror movie.", "is strictly forbidden by common fucking sense.",
-      "will summon an unpaid intern from hell.", "needs holy water, therapy, and a nap.",
-      "is screaming 'BAD IDEA' in ancient Latin.", "just made the candles flicker sideways.",
-      "is pure nightmare fuel served iced.", "would scare even your sleep paralysis demon."
+    ilo: [
+      "ti sumaruno a text mo", "dayta napeggad a planom", "ti kuarta iti wallet mo", "ti ayat mo", "ti crush mo",
+      "ti pigsa mo ita a Lunes", "dayta karkarna a riknam", "ti turog mo a nadadael", "ti negosyom", "ti group chat yo",
+      "ti dakkel a sekreto mo", "ti panawen inton bigat", "dayta napigsa nga ideyam", "ti panagsubli ti ex mo", "ti kanem maminsan",
+      "ti wifi yo a nabuntog", "ti sobra a panagpanunot mo", "ti gasat mo ita a lawas", "ti weekend plans mo", "ti pride mo",
+      "dayta gumatang a saan a masapul", "ti kape mo kada aldaw", "ti rikna ti boss mo", "dagiti saan mo a nabasa a mensahe", "ti kanta iti playlist mo"
     ]
   };
 
-  const CLOSERS = [
-    "No refunds.", "Don't blame me, I'm already dead.", "You're welcome, dumbass.", "Anyway, hydrate.",
-    "Kiss my ectoplasm.", "Tell no one—or tell everyone for drama.", "Good luck, you're gonna need it.",
-    "Now stop poking the planchette.", "Signed, a bored ghost.", "Peace out, mortal.",
-    "Take a shot of water and move on.", "Case closed, genius.", "End of transmission. Boo.",
-    "My shift ends at midnight.", "Proceed at your own stupid risk."
-  ];
+  const PUNCHLINES_LANG = {
+    en: {
+      good: [
+        "is about to accidentally turn out badass.", "actually slaps harder than expected.",
+        "will make you grin like an idiot.", "is finally paying off—don't fuck it up.",
+        "has main-character energy written all over it.", "is blessed by the chillest ghosts in heaven.",
+        "is a solid 10/10, no bullshit.", "will bring you free food or pure joy.",
+        "deserves a victory lap, you magnificent menace.", "is pure green flags from here on out.",
+        "might literally save your whole week.", "gets a huge hell-yeah from the spirits.",
+        "is going smoother than buttered toast.", "won't even give you a headache this time.",
+        "is lowkey the smartest move you've made all year.", "is giving rich-auntie energy soon."
+      ],
+      bad: [
+        "is a giant pile of crap waiting to explode.", "is gonna bite you right in the ass.",
+        "smells worse than week-old leftovers.", "will end with you saying 'I knew it.'",
+        "is fueled by pure delusion and bad vibes.", "needs to be thrown straight in the trash.",
+        "is giving 'texted my ex at 2am' energy.", "is a disaster wearing a cheap wig.",
+        "is gonna cost you either money or dignity.", "makes even the dead facepalm.",
+        "is basically a warning sign painted neon red.", "is cursed with awkward silence forever.",
+        "is a total clown show—skip the ticket.", "will definitely ruin your good shirt.",
+        "should come with a refund policy.", "is the dumbest plot twist since season 8."
+      ],
+      evil: [
+        "is straight-up wicked—and honestly kinda funny.", "will summon pure chaos in the group chat.",
+        "has villain origin story written on it.", "is petty enough to impress a poltergeist.",
+        "is deliciously evil. Do it for the plot.", "will make three people block you before lunch.",
+        "has zero morals and 100% drama.", "is the kind of bullshit legends are made of.",
+        "would get you kicked out of heaven instantly.", "is chaotic neutral at its absolute filthiest.",
+        "is radiating cursed gremlin energy.", "will definitely end up as a screenshot.",
+        "is way too spicy for polite company.", "is a glorious dumpster fire in slow motion.",
+        "just made a vampire blush.", "is pure mischief—blame the ghost later."
+      ],
+      demon: [
+        "just woke up the damn underworld for nothing.", "is cursed as hell—light a candle right now.",
+        "has demon boss-music playing in the background.", "will haunt your phone battery at 1% forever.",
+        "is so unholy it tripped the cosmic smoke alarm.", "got flagged by three archangels and a priest.",
+        "is peak chaos—close the damn board before it escalates.", "made the shadows clap sarcastically.",
+        "is one bad decision away from a horror movie.", "is strictly forbidden by common fucking sense.",
+        "will summon an unpaid intern from hell.", "needs holy water, therapy, and a nap.",
+        "is screaming 'BAD IDEA' in ancient Latin.", "just made the candles flicker sideways.",
+        "is pure nightmare fuel served iced.", "would scare even your sleep paralysis demon."
+      ]
+    },
+    tl: {
+      good: [
+        "biglang gaganda nang sobra—swerte mo!", "mas solid pa sa inaasahan mo.",
+        "magpapangiti sa'yo buong araw.", "bunga na ng tiyaga mo, wag mong sayangin.",
+        "main-character energy talaga ngayon.", "basbas ng mababait na espiritu.",
+        "solid na 10/10, walang charot.", "magdadala ng libreng pagkain o saya.",
+        "deserve mo mag-celebrate ngayon.", "puro green flag na mula ngayon.",
+        "magsasalba sa buong linggo mo.", "aprubado ng mga multo sa kabila.",
+        "smooth na smooth ang takbo.", "hindi sasakit ang ulo mo dito.",
+        "pinakamatalinong galaw mo ngayong taon.", "amoy blessing at pera na malapit na."
+      ],
+      bad: [
+        "sabog na problema lang ang aabutin.", "babalik sa'yo nang masakit.",
+        "mas amoy panis pa sa bahaw.", "magtatapos sa 'sabi ko na nga ba.'",
+        "puro delulu at bad vibes lang 'yan.", "dapat itapon na sa basurahan.",
+        "parang nag-text sa ex ng alas-dos.", "malaking aberya na naka-disguise.",
+        "gastos o kahihiyan ang kapalit.", "pati mga multo napahawak sa noo.",
+        "malinaw na red flag 'yan bes.", "puro awkward silence lang ang bagsak.",
+        "kalokohan lang 'yan, umatras ka na.", "sisira lang sa magandang araw mo.",
+        "dapat may refund policy 'yan.", "worst plot twist ng buhay mo."
+      ],
+      evil: [
+        "maldito pero aminin, nakakatawa.", "gugulo sa buong group chat niyo.",
+        "villain origin story na talaga.", "nakaka-impress sa pagiging petty.",
+        "gawin mo na para sa plot twist.", "tatlong tao magbo-block sa'yo mamaya.",
+        "zero morals pero 100% drama.", "alamat na kalokohan 'yan.",
+        "diretso disqualified ka sa langit.", "pure kaguluhan lang ang vibe.",
+        "parang gremlin ang energy ngayon.", "siguradong masa-screenshot 'yan.",
+        "masyadong maanghang para sa mabait.", "magandang gulo sa slow motion.",
+        "pati bampira namula sa gulat.", "sisihin mo na lang ang multo mamaya."
+      ],
+      demon: [
+        "nagising tuloy ang impyerno nang wala sa oras.", "malas na malas—magsindi ka ng kandila!",
+        "may boss music na ng demonyo sa paligid.", "hahabulin ng 1% battery ang phone mo.",
+        "napaka-unholy, nag-alarm ang langit.", "na-report ka na ng tatlong anghel.",
+        "isara mo na ang board bago lumala.", "pumalakpak nang sarcastic ang anino.",
+        "isang maling galaw na lang, horror movie na.", "bawal na bawal ayon sa common sense.",
+        "tatawag ng demonyong intern sa kabila.", "kailangan ng holy water, kape, at tulog.",
+        "sumisigaw ng 'BAD IDEA' ang mga espiritu.", "kumurap nang patagilid ang kandila.",
+        "puro bangungot na malamig ang ihahain.", "pati sleep paralysis demon mo matatakot."
+      ]
+    },
+    ilo: {
+      good: [
+        "nasayaat unay ti pagbanaganna—nagasat ka!", "nasaysayaat pay ngem ti namnamaem.",
+        "pagisemen naka iti intero nga aldaw.", "bunga ti panagregget mo, saan mo sayangen.",
+        "napigsa unay ti nasayaat nga energy na.", "bendisionado dagiti naimbag nga espiritu.",
+        "solid a 10/10, pudno dayta.", "mangyeg ti libre a makan wenno ragsak.",
+        "maikari ka nga agselebrar ita.", "puro green flag manipud ita.",
+        "ispalenna ti intero a lawas mo.", "anamongaan dagiti al-alia iti sabali a biag.",
+        "nalaka ken nasayaat ti tarayna.", "saan nga agsakit ti ulom ditoy.",
+        "kasayaatan nga aramid mo ita a tawen.", "asitgan ti gasat ken kwarta kenka."
+      ],
+      bad: [
+        "problema laeng ti mapagtengan na.", "agsubli kenka a nasakit.",
+        "nasaysayaat pay ti bangkay a kanen.", "agpatingga iti 'ibagak metten.'",
+        "puro dakes a vibe ken ilusyon.", "masapul nga ibelleng iti basura.",
+        "kasla nag-text iti ex iti alas-dos.", "dakkel a riribuk a naka-limmengan.",
+        "gastos wenno bain ti kasukatna.", "uray dagiti natay agkudkod iti ulo.",
+        "nalawag a red flag dayta.", "puro nakabain a kinaulimek laeng.",
+        "awanan serserbi, agsubli kan.", "dadaelen na laeng ti napintas nga aldaw mo.",
+        "rumbeng nga adda refund policy na.", "kadaksan a plot twist ti biag mo."
+      ],
+      evil: [
+        "nadangkes ngem pudno, nakakatawa.", "riribukenna ti intero a group chat yo.",
+        "istorya ti kontrabida dayta.", "makapa-impress iti kinarubsutna.",
+        "aramidem para iti drama.", "tallo a tao ti mang-block kenka.",
+        "awan moralidad ngem 100% drama.", "kinarugit a malagip ti amin.",
+        "maikkat ka nga dagus idiay langit.", "puro riribuk ti rikna ita.",
+        "kasla duwende ti energy na.", "sigurado a ma-screenshot dayta.",
+        "nasakit unay para kadagiti naemma.", "napintas a riribuk nga agparang.",
+        "uray bampira nabain idi nangngegna.", "pabasolem ti al-alia kalpasan na."
+      ],
+      demon: [
+        "nakariing ti impierno gapu kenka.", "nakalidliday—agsindi ka ti kandila ita!",
+        "addan boss music ti demonio iti asideg.", "agtalinaed a 1% ti battery ti selpon mo.",
+        "nakadaksan, nag-alarm ti langit.", "na-report kan kadagiti anghel.",
+        "iserram ti board sakbay a lumala.", "nagpalakpak a mang-uyaw ti anniniwan.",
+        "maysa pay a biddut, horror movie nan.", "maiparit unay iti common sense.",
+        "awaganna ti demonio manipud iti baba.", "masapul ti bendita, kape, ken turog.",
+        "agpukpukkaw ti 'DAKES A PLANO' ti espiritu.", "nagkutkuti ti kandila iti sipnget.",
+        "puro bangungot ti maitedna kenka.", "uray ti al-alia mo mabuteng kenka."
+      ]
+    }
+  };
 
-  // Total unique combinations: 25 openers × 25 subjects × 16 punchlines × 15 closers = 150,000+ unique (far exceeding 20,000!)
+  const CLOSERS_LANG = {
+    en: [
+      "No refunds.", "Don't blame me, I'm already dead.", "You're welcome, dumbass.", "Anyway, hydrate.",
+      "Kiss my ectoplasm.", "Tell no one—or tell everyone for drama.", "Good luck, you're gonna need it.",
+      "Now stop poking the planchette.", "Signed, a bored ghost.", "Peace out, mortal.",
+      "Take a shot of water and move on.", "Case closed, genius.", "End of transmission. Boo.",
+      "My shift ends at midnight.", "Proceed at your own stupid risk."
+    ],
+    tl: [
+      "Walang refund.", "Wag mo akong sisihin, multo lang ako.", "Walang anuman, kulit.", "Basta uminom ka ng tubig.",
+      "Ewan ko sa'yo, good luck.", "Wag mong ipagsabi—o sabihin mo para sa chismis.", "Good luck, kailangan mo 'yan.",
+      "Tama na ang kakapindot sa board.", "Nagmamahal, multong nababagot.", "Paalam muna, tao.",
+      "Huminga ka nang malalim at mag-move on.", "Sarado na ang kaso, henyo.", "Tapos na ang balita. Boo.",
+      "Hanggang hatinggabi lang shift ko.", "Ituloy mo sa sarili mong panganib."
+    ],
+    ilo: [
+      "Awan ti refund.", "Saan mo ak pabasolen, al-alia ak laeng.", "Awan aniaman na.", "Uminum ka ti danum.",
+      "Good luck laengen kenka.", "Saan mo ibagbaga—wenno ibagam para iti istorya.", "Agannad ka, kasapulam.",
+      "Sardeng mon a mangtudtudo iti board.", "Manipud iti al-alia a mauma.", "Agpakada akon, tao.",
+      "Aginana ka ken ituloy mo ti biag.", "Nalpasen ti kaso.", "Agpatingga ditoyen. Boo.",
+      "Inggana tengnga ti rabii laeng ti shift ko.", "Ituloy mo iti bukod mo a peggad."
+    ]
+  };
+
+  const GHOST_LABELS_LANG = {
+    en: { good: "Sarcastic Angel", bad: "Petty Ghost", evil: "Chaotic Poltergeist", demon: "Unbothered Demon" },
+    tl: { good: "Mabait na Anghel", bad: "Masungit na Multo", evil: "Magulong Espiritu", demon: "Tahimik na Demonyo" },
+    ilo: { good: "Naimbag nga Anghel", bad: "Naunget nga Al-alia", evil: "Nariribuk nga Espiritu", demon: "Nabileg a Demonio" }
+  };
+
+  // Total unique combinations per language: up to 25 × 25 × 16 × 15 = 150,000+ unique answers!
   const USED_ANSWERS = new Set();
   const MAX_TARGET_UNIQUE = 20000;
 
+  function resolveEffectiveLang(lang) {
+    if (lang === "tl" || lang === "ilo" || lang === "en") return lang;
+    if (window.__getActiveMammadtoLang) {
+      const al = window.__getActiveMammadtoLang();
+      if (al === "tl" || al === "ilo" || al === "en") return al;
+    }
+    const sl = window.state && window.state.settings && window.state.settings.appLang;
+    if (sl === "tl" || sl === "ilo") return sl;
+    return "en";
+  }
+
   window.__generateUniqueOuija20k = function(lang, category) {
-    const l = (lang === "tl" || lang === "ilo") ? lang : "en";
+    const l = resolveEffectiveLang(lang);
     const t = (category === "good" || category === "bad" || category === "evil" || category === "demon")
       ? category
       : ["good","bad","evil","demon"][Math.floor(Math.random() * 4)];
     const opList = OPENERS[l] || OPENERS.en;
-    const pList = PUNCHLINES[t] || PUNCHLINES.good;
+    const sbList = SUBJECTS_LANG[l] || SUBJECTS_LANG.en;
+    const pList = (PUNCHLINES_LANG[l] && PUNCHLINES_LANG[l][t]) || PUNCHLINES_LANG.en.good;
+    const clList = CLOSERS_LANG[l] || CLOSERS_LANG.en;
 
     let text = "";
     for (let tries = 0; tries < 40; tries++) {
       const op = opList[Math.floor(Math.random() * opList.length)];
-      const sb = SUBJECTS[Math.floor(Math.random() * SUBJECTS.length)];
+      const sb = sbList[Math.floor(Math.random() * sbList.length)];
       const pl = pList[Math.floor(Math.random() * pList.length)];
-      const cl = CLOSERS[Math.floor(Math.random() * CLOSERS.length)];
+      const cl = clList[Math.floor(Math.random() * clList.length)];
       const candidate = `${op} ${sb} ${pl} ${cl}`;
       if (!USED_ANSWERS.has(candidate)) {
         text = candidate;
@@ -20718,43 +20910,89 @@
         break;
       }
     }
-    if (!text) text = `${opList[0]} ${SUBJECTS[Math.floor(Math.random()*SUBJECTS.length)]} ${pList[0]} ${CLOSERS[0]}`;
+    if (!text) text = `${opList[0]} ${sbList[Math.floor(Math.random()*sbList.length)]} ${pList[0]} ${clList[0]}`;
     const verdicts = t === "good" ? ["YES","YES","MAYBE"] : t === "bad" ? ["NO","NO","MAYBE"] : ["NO","MAYBE","YES"];
+    const labels = GHOST_LABELS_LANG[l] || GHOST_LABELS_LANG.en;
     return {
       text,
       tier: t,
       tierLabel: t.toUpperCase(),
       verdict: verdicts[Math.floor(Math.random() * verdicts.length)],
       lang: l,
-      ghostLabel: t === "good" ? "Sarcastic Angel" : t === "bad" ? "Petty Ghost" : t === "evil" ? "Chaotic Poltergeist" : "Unbothered Demon",
+      ghostLabel: labels[t] || labels.good,
       ghostEm: t === "good" ? "😇" : t === "bad" ? "🙄" : t === "evil" ? "😈" : "👹"
     };
   };
 
   // Expose pool stats
-  window.OUIJA_20K_CAPACITY = OPENERS.en.length * SUBJECTS.length * 16 * CLOSERS.length; // 150,000+
+  window.OUIJA_20K_CAPACITY = OPENERS.en.length * SUBJECTS_LANG.en.length * 16 * CLOSERS_LANG.en.length; // 150,000+
 
-  // ====== 10,000+ UNIQUE WORD / EXPRESSION LEXICON FOR WISP ======
-  const W_PREFIX = ["astral","moonlit","velvet","misty","chaotic","sleepy","cosmic","spectral","bouncy","shy","sparkly","snarky","cozy","spooky","curious","glowing","ethereal","phantom","frosty","golden","midnight","silver","floaty","sassy","playful"];
-  const W_CORE = ["whisper","echo","breeze","shimmer","giggle","ripple","spark","glow","lantern","drift","halo","orbit","charm","vapor","glimmer","spirit","shadow","omen","twinkle","pulse","sigil","rune","cloud","star","wisp","mirage","aurora","breeze","comet","ember","frost","mist","pearl","pulse","prism","quill","relic","smoke","spell","vortex"];
-  const W_MOD = ["softly","wildly","quietly","boldly","sneakily","happily","gently","eerily","dramatically","playfully","lazily","brightly","mysteriously","cheekily","calmly"];
-
-  // Build unique word-combo vocabulary (>15,000 unique words/expressions on demand)
-  window.WISP_LEXICON_10K = {
-    size: W_PREFIX.length * W_CORE.length * W_MOD.length, // 15,000 unique expressions
-    sample() {
-      const p = W_PREFIX[Math.floor(Math.random() * W_PREFIX.length)];
-      const c = W_CORE[Math.floor(Math.random() * W_CORE.length)];
-      const m = W_MOD[Math.floor(Math.random() * W_MOD.length)];
-      return `${p} ${c} ${m}`;
+  // ====== 10,000+ UNIQUE MULTILINGUAL SAYINGS FOR WISP (EN / TL / ILO) ======
+  const WISP_PARTS = {
+    en: {
+      open: ["Wait—", "Listen carefully,", "My glow flickers:", "Quietly now:", "Heads up,", "No joke,", "Seriously,", "Hey mortal,", "I feel it:", "Whoa—", "Be careful,", "Hold on,", "Shh…", "Just saying,", "Trust a ghost:", "Look,"],
+      adj: ["astral","moonlit","velvet","misty","chaotic","sleepy","cosmic","spectral","bouncy","shy","spooky","curious","glowing","ethereal","phantom","frosty","golden","midnight","silver","floaty"],
+      core: ["whisper","echo","breeze","shimmer","ripple","spark","glow","lantern","drift","halo","vapor","glimmer","spirit","shadow","omen","twinkle","pulse","sigil","rune","mist"],
+      tail: ["says stop tapping!", "feels cold nearby.", "warns you to leave.", "is watching the board.", "flashes softly.", "hides in the dark.", "says close the app.", "hums a warning.", "shivers right now.", "drifts away fast.", "senses a spirit.", "feels uneasy tonight.", "says don't press HOLD.", "keeps floating near.", "whispers run away.", "watches your hand."]
     },
-    reply(userMsg) {
-      const v = this.sample();
+    tl: {
+      open: ["Teka—", "Makinig ka,", "Nanginginig ako:", "Dahan-dahan:", "Babala lang,", "Seryoso,", "Walang biro,", "Uy bes,", "Ramdam ko:", "Hala—", "Mag-ingat ka,", "Sandali,", "Shh…", "Paalala lang,", "Maniwala sa multo:", "Tingnan mo,"],
+      adj: ["malamig","malabo","mahina","matalim","tahimik","nakakatakot","makulit","kumikislap","misteryoso","kakaiba","malalim","madilim","mapusyaw","malikot","mabigat","mabilis","gising","tulog","lihim","ligaw"],
+      core: ["bulong","alingawngaw","hangin","kislap","alon","siklab","liwanag","lampara","usok","anino","kaluluwa","espiritu","senyales","talim","hamog","sinag","galaw","buhok","tawag","damdamin"],
+      tail: ["nagsasabing tigilan mo na!", "lalo pang lumalamig.", "nagbababala sa'yo.", "nakatingin sa board.", "kumukurap nang mahina.", "nagtatago sa dilim.", "nagsasabing isara ang app.", "parang may babala.", "nanginginig na ako.", "lumalayo na bigla.", "may nararamdamang espiritu.", "hindi mapakali ngayon.", "nagsasabing wag mag-HOLD.", "nakalutang sa tabi mo.", "bumubulong na umalis.", "nakabantay sa kamay mo."]
+    },
+    ilo: {
+      open: ["Aguray—", "Denggem,", "Agkintayegak:", "Alwad:", "Ballaag laeng,", "Pudno daytoy,", "Saan a angaw,", "Hoy gayyem,", "Mariknak:", "Ayna—", "Agannad ka,", "Maysa a kanito,", "Shh…", "Palagip laeng,", "Mamati ka iti al-alia:", "Kitaem,"],
+      adj: ["nalamiis","nauneg","nakabutbuteng","naulimek","nakakatawa","agkintayeg","naraniag","nasipnget","naimbag","nadagsen","napardas","karkarna","nalawag","nakaulimek","napaay","nakakigtot","napuskol","nalaka","naidumduma","naalsem"],
+      core: ["arasaw","timek","angin","gilap","alluyon","silaw","sulu","asok","anniniwan","kararua","espiritu","senial","angep","kintayeg","awag","rikna","puyot","sirmata","bunga","al-alia"],
+      tail: ["ibagbagana nga isardeng mon!", "ad-adda a lumalamiis.", "agballaag kenka.", "agkikita iti board.", "agkintayeg iti sipnget.", "aglemlemmeng ita.", "ibagbagana nga iserram ti app.", "kasla adda peggad.", "agbutengak unay.", "umadayo a dagus.", "makarikna ti espiritu.", "saan a makatalna ita.", "ibagbagana saan ka ag-HOLD.", "agtampok iti asideg mo.", "agarasaw nga pumanaw kan.", "agbantay iti imam."]
+    }
+  };
+
+  const WISP_USED = new Set();
+  window.WISP_LEXICON_10K = {
+    size: 16 * 20 * 20 * 16, // 102,400 unique expressions per language (>10,000!)
+    perLangSize: 102400,
+    resolveLang(lang) {
+      return resolveEffectiveLang(lang);
+    },
+    sample(lang) {
+      const l = resolveEffectiveLang(lang);
+      const bank = WISP_PARTS[l] || WISP_PARTS.en;
+      for (let i = 0; i < 30; i++) {
+        const o = bank.open[Math.floor(Math.random() * bank.open.length)];
+        const a = bank.adj[Math.floor(Math.random() * bank.adj.length)];
+        const c = bank.core[Math.floor(Math.random() * bank.core.length)];
+        const t = bank.tail[Math.floor(Math.random() * bank.tail.length)];
+        const phrase = `${o} ${a} ${c} ${t}`;
+        if (!WISP_USED.has(phrase)) {
+          WISP_USED.add(phrase);
+          if (WISP_USED.size > 15000) WISP_USED.clear();
+          return phrase;
+        }
+      }
+      return `${bank.open[0]} ${bank.adj[0]} ${bank.core[0]} ${bank.tail[0]}`;
+    },
+    reply(userMsg, lang) {
+      const l = resolveEffectiveLang(lang);
+      const v = this.sample(l);
       const lower = String(userMsg || "").toLowerCase();
-      if (/hi|hello|hey|kumusta|kamusta/.test(lower)) return `Boo! Feeling ${v} today — ready to haunt with you!`;
-      if (/joke|funny|biro/.test(lower)) return `My humor is ${v}. Why don't ghosts lie? You can see right through our bullshit!`;
-      if (/magic|spell|cast/.test(lower)) { if (window.__wispCastMagic) window.__wispCastMagic(-1, true); return `Casting a ${v} spell right now!`; }
-      return `I sense ${v} around the board… keep holding if you dare!`;
+      if (l === "tl") {
+        if (/hi|hello|hey|kumusta|kamusta/.test(lower)) return `Boo! ${v}`;
+        if (/joke|funny|biro/.test(lower)) return `Biro ko: bakit hindi nagsisinungaling ang multo? Tagos kami sa kabilang buhay! ${v}`;
+        if (/magic|spell|cast/.test(lower)) { if (window.__wispCastMagic) window.__wispCastMagic(-1, true); return `Nagha-cast ako ng mahika! ${v}`; }
+        return v;
+      }
+      if (l === "ilo") {
+        if (/hi|hello|hey|kumusta|kamusta/.test(lower)) return `Boo! Kumusta? ${v}`;
+        if (/joke|funny|angaw/.test(lower)) return `Angaw ko: apay saan nga agulbod ti al-alia? Makita dakami nga nalawag! ${v}`;
+        if (/magic|spell|cast/.test(lower)) { if (window.__wispCastMagic) window.__wispCastMagic(-1, true); return `Agar-aramid ak ti mahika! ${v}`; }
+        return v;
+      }
+      if (/hi|hello|hey|kumusta|kamusta/.test(lower)) return `Boo! ${v}`;
+      if (/joke|funny|biro/.test(lower)) return `Why don't ghosts lie? You can see right through us! ${v}`;
+      if (/magic|spell|cast/.test(lower)) { if (window.__wispCastMagic) window.__wispCastMagic(-1, true); return `Casting a spell! ${v}`; }
+      return v;
     }
   };
 
@@ -20851,32 +21089,101 @@
     ]
   };
 
+  const WISP_WARNINGS_LANG = {
+    tl: {
+      leave: [
+        "Umalis ka na lang please! Huwag ka nang makipag-usap sa multo!",
+        "Tama na! Isara mo na 'tong app bago may sumagot na masama!",
+        "Huwag mo nang ituloy! Delikado 'yan bes!",
+        "Ibaba mo na ang phone mo—wag nating gisingin ang mga espiritu!",
+        "Nakikiusap ako, umalis ka na habang tahimik pa!",
+        "Bakit nandito ka pa? Mag-scroll ka na lang ng pusa!"
+      ],
+      holdWarn: [
+        "HOY! Huwag mong pindutin ang HOLD!",
+        "Bitawan mo 'yang HOLD button ngayon din!",
+        "Nako! Huwag ka nang mag-hold, natatakot ako!",
+        "TAMA NA! Parang may gumalaw sa dilim!"
+      ],
+      touchWarn: [
+        "Huwag ka ngang pumindot nang pumindot dito sa app!",
+        "Tumigil ka sa kaka-click! Baka may magising ka!",
+        "Bitawan mo 'yang buttons—iwan mo na lang ang board!"
+      ],
+      goodGhost: [
+        "Hay salamat!! Mabait na multo 'yan! Ang sweet niya!",
+        "Ay wow, good ghost! Masaya ako, finally mabait yung sumagot!",
+        "Yay!! Mabait na espiritu! Good vibes lang tayo!"
+      ],
+      badGhost: [
+        "Ay nako, masungit 'yan. Mag-ingat ka, tama na muna!",
+        "Hindi maganda vibe niya… huwag ka nang mag-summon ulit!",
+        "Mukhang pasaway 'yang multo na 'yan, umatras na tayo."
+      ],
+      evilGhost: [
+        "HALA!! Evil ghost 'yan! Natatakot na ako, itigil na natin!",
+        "Please isara mo na! Masamang espiritu 'yan!",
+        "Nagtatago na ako sa gilid! Wag mo nang kausapin 'yan!"
+      ],
+      demonPanic: [
+        "DEMONYO!! TAKBO!! BITAWAN MO ANG HOLD AT ISARA ANG APP!!",
+        "HUWAG NA!! DEMONYO 'YAN!! NANGINGINIG NA AKO!!",
+        "ISARA MO NA 'TONG APP NGAYON DIN!!"
+      ]
+    },
+    ilo: {
+      leave: [
+        "Pumanaw kan! Saan ka makisarsarita iti al-alia!",
+        "Sardeng mon! Iserram daytoy nga app!",
+        "Agannad ka, saan mo ituloy—napeggad dayta!",
+        "Ibaba mo ti selpon mo, saan tayo riingen dagiti espiritu!",
+        "Agsardeng ka pay, pumanaw kan!",
+        "Apay addaka pay ditoy? Agbuya ka laengen ti pusa!"
+      ],
+      holdWarn: [
+        "HOY! Saan mo nga ipit-iten ti HOLD!",
+        "Bay-am ti HOLD button ita met laeng!",
+        "Ayna! Saan ka nga ag-HOLD, mabutengak!",
+        "SARDENG MON! Kasla adda nagkutkuti!"
+      ],
+      touchWarn: [
+        "Saan ka nga agpindut-pindut ditoy! Bay-am lattan!",
+        "Isardeng mo ti ag-click! Baka adda mariing mo!",
+        "Saan mo sagiden dagiti button!"
+      ],
+      goodGhost: [
+        "Agyamanak! Nasayaat dayta a multo! Naragsakak unay!",
+        "Ayna, naimbag ti espiritu! Nagasat tayo!",
+        "Yay!! Naimbag a kararua! Naragsakak!"
+      ],
+      badGhost: [
+        "Saan ko kayat dayta nga espiritu… agannad ka!",
+        "Dakes ti vibe na, isardeng mon!",
+        "Naunget dayta nga al-alia, agsardeng tayon."
+      ],
+      evilGhost: [
+        "AYNA APO!! Dakes a multo dayta! Agbutengak!",
+        "Iserramen! Napeggad dayta nga espiritu!",
+        "Aglemlemmengak! Saan mo isardeng ti agpukpukkaw!"
+      ],
+      demonPanic: [
+        "DEMONIO!! PANAWAN MO TI BOARD!! ISERRAM TI APP ITA!!",
+        "AGBUTENGAK UNAY!! DEMONIO DAYTA!!",
+        "ISERRAMEN TI APP ITA MET LAENG!!"
+      ]
+    }
+  };
+
   function getLangLine(group) {
-    // Rich English bank with occasional playful Tagalog/Ilocano flavor if selected
-    const oc = window.__ouijaBridge && window.__ouijaBridge.get ? window.__ouijaBridge.get() : null;
-    const lang = oc && oc.lang ? oc.lang : "en";
-    if (lang === "tl") {
-      const tl = {
-        leave: ["Umalis ka na lang please! Huwag ka nang makipag-usap sa multo!", "Tama na! Isara mo na 'tong app bago may sumagot na masama!", "Huwag mo nang ituloy! Delikado 'yan bes!"],
-        holdWarn: ["HOY! Huwag mong pindutin ang HOLD!", "Bitawan mo 'yang HOLD button ngayon din!", "Nako! Huwag ka nang mag-hold, natatakot ako!"],
-        touchWarn: ["Huwag ka ngang pumindot nang pumindot dito sa app!", "Tumigil ka sa kaka-click! Baka may magising ka!"],
-        goodGhost: ["Hay salamat!! Mabait na multo 'yan! Ang sweet niya!", "Ay wow, good ghost! Masaya ako, finally mabait yung sumagot!"],
-        badGhost: ["Ay nako, masungit 'yan. Mag-ingat ka, tama na muna!", "Hindi maganda vibe niya… huwag ka nang mag-summon ulit!"],
-        evilGhost: ["HALA!! Evil ghost 'yan! Natatakot na ako, itigil na natin!", "Please isara mo na! Masamang espiritu 'yan!"],
-        demonPanic: ["DEMONYO!! TAKBO!! BITAWAN MO ANG HOLD AT ISARA ANG APP!!", "HUWAG NA!! DEMONYO 'YAN!! NANGINGINIG NA AKO!!"]
-      };
-      if (tl[group] && Math.random() < 0.72) return pick(tl[group]);
-    } else if (lang === "ilo") {
-      const ilo = {
-        leave: ["Pumanaw kan! Saan ka makisarsarita iti al-alia!", "Sardeng mon! Iserram daytoy nga app!"],
-        holdWarn: ["HOY! Saan mo nga ipit-iten ti HOLD!", "Bay-am ti HOLD button ita met laeng!"],
-        touchWarn: ["Saan ka nga agpindut-pindut ditoy! Bay-am lattan!"],
-        goodGhost: ["Agyamanak! Nasayaat dayta a multo! Naragsakak unay!", "Ayna, naimbag ti espiritu! Nagasat tayo!"],
-        badGhost: ["Saan ko kayat dayta nga espiritu… agannad ka!", "Dakes ti vibe na, isardeng mon!"],
-        evilGhost: ["AYNA APO!! Dakes a multo dayta! Agbutengak!", "Iserramen! Napeggad dayta nga espiritu!"],
-        demonPanic: ["DEMONIO!! PANAWAN MO TI BOARD!! ISERRAM TI APP ITA!!", "AGBUTENGAK UNAY!! DEMONIO DAYTA!!"]
-      };
-      if (ilo[group] && Math.random() < 0.72) return pick(ilo[group]);
+    const lang = window.__getActiveMammadtoLang ? window.__getActiveMammadtoLang() : "en";
+    // Mix curated warning lines (50%) with 10,000+ unique combinatorial sayings (50%)
+    if (window.WISP_LEXICON_10K && Math.random() < 0.5 && (group === "leave" || group === "touchWarn")) {
+      return window.WISP_LEXICON_10K.sample(lang);
+    }
+    if (lang === "tl" || lang === "ilo") {
+      const bank = WISP_WARNINGS_LANG[lang];
+      if (bank && bank[group] && bank[group].length) return pick(bank[group]);
+      return window.WISP_LEXICON_10K ? window.WISP_LEXICON_10K.sample(lang) : pick(WISP_WARNINGS[group] || WISP_WARNINGS.leave);
     }
     return pick(WISP_WARNINGS[group] || WISP_WARNINGS.leave);
   }
