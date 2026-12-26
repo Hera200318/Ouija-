@@ -5949,11 +5949,65 @@
   }
 </style>
 
+
+
+
+<style id="mammadto-overlap-and-bgfx-css">
+  /* Guarantee pure black opaque Ouija layer so Settings NEVER bleeds through! */
+  #ouijaPageOverlay,
+  .ouija-overlay {
+    background: #000000 !important;
+    background-image: none !important;
+    z-index: 40 !important;
+    isolation: isolate;
+  }
+  #ouijaPageOverlay.open,
+  .ouija-overlay.open {
+    background: #000000 !important;
+  }
+  /* Hide underlying swipe panes when Ouija overlay is active so zero overlap can ever happen */
+  #ouijaPageOverlay.open ~ *,
+  body.ouija-is-open .swipe-viewport,
+  body.ouija-is-open #pane-settings {
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+  /* Keep Ouija back/X button hidden inside header area so it never overlaps MAMMADTO logo */
+  .ouija-head .ouija-icon-btn,
+  #ouijaCloseBtn {
+    display: none !important;
+  }
+  /* Make the animated background FX canvas crisp & visible on pure black */
+  #mammadtoBgFxMain,
+  #mammadtoBgFxOuija {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+    display: block;
+  }
+  #ouijaPageOverlay > *:not(#mammadtoBgFxOuija):not(.ouija-vignette):not(.ouija-fog) {
+    position: relative;
+    z-index: 2;
+  }
+  /* Ensure Settings pane cards have clean solid dark surface over the particles */
+  #pane-settings {
+    background: #000000 !important;
+  }
+  #proSettingsHub {
+    position: relative;
+    z-index: 2;
+  }
+</style>
+
 </head>
 <body>
 <div class="app-shell" id="appShell">
   <div class="backdrop-img" id="backdropImg"></div>
   <canvas id="bgCanvas"></canvas>
+  <canvas id="mammadtoBgFxMain" aria-hidden="true"></canvas>
 
   <!-- Minimal Header (No language selector!) -->
   <header class="app-header">
@@ -6590,8 +6644,8 @@
             <div class="pill-grid" id="slimeColorGrid"></div>
             <div class="opt-label" style="margin-top:8px;">Water Transparency (<span id="slimeAlphaVal">74%</span>)</div>
             <input type="range" id="slimeAlphaRange" min="25" max="95" value="74" />
-            <div class="opt-label" style="margin-top:8px;">Body Size (<span id="slimeSizeVal">100%</span>)</div>
-            <input type="range" id="slimeSizeRange" min="35" max="155" value="100" />
+            <div class="opt-label" style="margin-top:8px;">Body Size (<span id="slimeSizeVal">35%</span>)</div>
+            <input type="range" id="slimeSizeRange" min="35" max="155" value="35" />
             <div class="opt-label" style="margin-top:8px;">Glow Intensity (<span id="slimeGlowVal">75%</span>)</div>
             <input type="range" id="slimeGlowRange" min="25" max="100" value="75" />
             <div class="opt-label" style="margin-top:8px;">Water Reflection Intensity (<span id="slimeReflVal">80%</span>)</div>
@@ -7017,6 +7071,7 @@
 
 <!-- 3D Magical Ouija Board Full Overlay -->
 <div class="ouija-overlay vfx-smoke vfx-flicker vfx-flash vfx-trail vfx-shake" id="ouijaPageOverlay" role="dialog" aria-modal="true" aria-label="3D Ouija Board">
+  <canvas id="mammadtoBgFxOuija" aria-hidden="true"></canvas>
   <div class="ouija-vignette"></div>
   <div class="ouija-fog"></div>
   <div class="ouija-lightning" id="ouijaLightning"></div>
@@ -14916,7 +14971,7 @@
     lang: "en",
     colorId: "spirit",
     alphaPct: 74,
-    sizePct: 100,
+    sizePct: 35,
     glowPct: 75,
     reflPct: 80,
     partPct: 75,
@@ -15057,6 +15112,7 @@
   // One-time migration: make the existing companion a permanent ghost while preserving name and language.
   cfg.ghostCompanionV2 = true;
   cfg.colorId = "spirit";
+  if (!cfg.wispSmallestV1) { cfg.sizePct = 35; cfg.wispSmallestV1 = true; saveCfg(); }
   if (!cfg.petName || /^my\s+slime$/i.test(cfg.petName.trim())) cfg.petName = "Wisp";
   cfg.autoMorph = false; cfg.morphEnabled = false;
   cfg.autoMagic = false; cfg.magicEnabled = false; cfg.feedEnabled = false;
@@ -15568,11 +15624,12 @@
     if (!force && now - state.lastSayAt < cd) return;
     state.lastSayAt = now;
     const eff = getEffectivePersonality();
+    const isAngry = !!(state.angryUntil && now < state.angryUntil);
     const iconMap = { good: "👻", bad: "😟", evil: "😨", adaptive: "👻" };
-    if (bubbleIcon) bubbleIcon.textContent = iconMap[eff] || "👻";
+    if (bubbleIcon) bubbleIcon.textContent = isAngry ? "😠" : (iconMap[eff] || "👻");
     if (bubbleText) bubbleText.textContent = formatPetName(text);
     bubbleEl.classList.remove("p-good","p-bad","p-evil","p-adaptive");
-    bubbleEl.classList.add("p-" + eff, "visible");
+    bubbleEl.classList.add(isAngry ? "p-evil" : ("p-" + eff), "visible");
     state.bubbleUntil = now + dur;
     if (cfg.voiceEnabled && "speechSynthesis" in window) {
       try {
@@ -17413,9 +17470,27 @@
       const now = performance.now();
       state.exitTaps = (now - (state.lastExitTapAt || 0) < 1200) ? (state.exitTaps || 0) + 1 : 1;
       state.lastExitTapAt = now;
+      if (state.exitTaps === 15) {
+        state.angryUntil = now + 4500;
+        state.lastTapAt = now;
+        setFsm("grumpy", 4200);
+        state.squashVel += 0.58;
+        try { spawnVfx(state.x, state.y, "spark", 12, "#ff4d6d"); } catch (_) {}
+        try { SFX.play("evil_laugh"); } catch (_) {}
+        const _lang = getActiveLangCode();
+        const warnMsg = _lang === "tl"
+          ? "Kapag pinindot mo pa ako ng 3 beses, papalabasin na kita!"
+          : (_lang === "ilo"
+            ? "No ipit-iten nak pay ti 3 a daras, ipapanaw kan!"
+            : "If you click me 3 more times, I'm gonna kick you out!");
+        say(warnMsg, 4400, true);
+        try { if (typeof window.__wispSpeak === "function") window.__wispSpeak(warnMsg, 4400, "grumpy", 2, false); } catch (_) {}
+        return;
+      }
       if (state.exitTaps >= 18) {
         state.exitTaps = 0;
         state.rapidTaps = 0;
+        state.angryUntil = 0;
         state.lastTapAt = now;
         try {
           if (typeof window.triggerMammadtoExit === "function") {
@@ -20278,7 +20353,9 @@
       wispEnabled: true,
       wispName: "Wisp",
       wispAlpha: 55,
-      wispSize: 100,
+      wispSize: 35,
+      wispSmallestV1: true,
+      bgDesign: "black",
       ouijaVfx: Object.fromEntries(OUIJA_VFX_15.map((_, i) => [i, true])),
       ouijaSfx: Object.fromEntries(OUIJA_SFX_15.map((_, i) => [i, true])),
       ouijaAnim: Object.fromEntries(OUIJA_ANIM_15.map((_, i) => [i, true])),
@@ -20301,6 +20378,11 @@
   }
 
   const pro = loadPro();
+  if (!pro.wispSmallestV1) { pro.wispSize = 35; pro.wispSmallestV1 = true; try { localStorage.setItem(STORE_KEY, JSON.stringify(pro)); } catch (_) {} }
+  if (!pro.bgFx || typeof pro.bgFx !== "object") {
+    pro.bgFx = { 0: true, 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true };
+  }
+  window.__mammadtoBgFx = pro.bgFx;
   window.MammadtoPro = pro;
   function savePro() { try { localStorage.setItem(STORE_KEY, JSON.stringify(pro)); } catch (_) {} }
 
@@ -20532,6 +20614,28 @@
       if (window.__ouijaBridge) window.__ouijaBridge.setSpeed(val);
     }));
 
+    // 3b. BACKGROUND EFFECTS — Stars, Ghosts, Smoke & 5 More (Pure Black, ALL ON by default)
+    const BG_FX_LIST = [
+      "Stars",
+      "Ghosts",
+      "Smoke",
+      "Bats",
+      "Embers",
+      "Spirit Orbs",
+      "Crescent Moons",
+      "Arcane Dust"
+    ];
+    if (!pro.bgFx || typeof pro.bgFx !== "object") {
+      pro.bgFx = Object.fromEntries(BG_FX_LIST.map((_, i) => [i, true]));
+    } else {
+      BG_FX_LIST.forEach((_, i) => { if (typeof pro.bgFx[i] !== "boolean") pro.bgFx[i] = true; });
+    }
+    window.__mammadtoBgFx = pro.bgFx;
+    panelOuija.appendChild(makeToggleCard("🌌", "Background Effects", BG_FX_LIST, pro.bgFx, () => {
+      window.__mammadtoBgFx = pro.bgFx;
+      savePro();
+    }));
+
     // 4. OUIJA — 20 Board Designs
     const curBoard = OUIJA_BOARD_20.find(x => x.id === pro.boardDesign) || OUIJA_BOARD_20[0];
     panelOuija.appendChild(makeCard("🪵", "Board Design", `20 themes · ${curBoard.label}`, (body, metaEl) => {
@@ -20622,7 +20726,7 @@
           <span>Show Wisp</span><span class="psh-sw"></span>
         </div>
         <div class="psh-field"><label>Translucency</label><input type="range" id="pshWispAlpha" min="15" max="85" value="${pro.wispAlpha}"><span class="val" id="pshWispAlphaVal">${pro.wispAlpha}%</span></div>
-        <div class="psh-field"><label>Ghost Size</label><input type="range" id="pshWispSize" min="65" max="140" value="${pro.wispSize}"><span class="val" id="pshWispSizeVal">${pro.wispSize}%</span></div>
+        <div class="psh-field"><label>Ghost Size</label><input type="range" id="pshWispSize" min="35" max="140" value="${pro.wispSize}"><span class="val" id="pshWispSizeVal">${pro.wispSize}%</span></div>
       `;
       const enRow = body.querySelector("#pshWispEnRow");
       const al = body.querySelector("#pshWispAlpha");
@@ -21238,6 +21342,365 @@
       else if (tier === "demon") speakGroup("demonPanic", 6000, "surprised", 3, true);
     }, 320);
   });
+})();
+</script>
+
+
+<script id="mammadtoBgFxEngine">
+(() => {
+  "use strict";
+
+  const mainCanvas = document.getElementById("mammadtoBgFxMain");
+  const ouijaCanvas = document.getElementById("mammadtoBgFxOuija");
+  const ouijaOverlay = document.getElementById("ouijaPageOverlay");
+
+  function syncOuijaOpenClass() {
+    if (!ouijaOverlay) return;
+    document.body.classList.toggle("ouija-is-open", ouijaOverlay.classList.contains("open"));
+  }
+  if (ouijaOverlay) {
+    syncOuijaOpenClass();
+    new MutationObserver(syncOuijaOpenClass).observe(ouijaOverlay, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  let W = window.innerWidth || 390;
+  let H = window.innerHeight || 844;
+  function resize() {
+    W = Math.max(1, window.innerWidth);
+    H = Math.max(1, window.innerHeight);
+    [mainCanvas, ouijaCanvas].forEach(c => {
+      if (!c) return;
+      c.width = W;
+      c.height = H;
+    });
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  // 0: Stars (like original drifting 4-point & dot stars on black)
+  const stars = Array.from({ length: 46 }, () => ({
+    x: Math.random(), y: Math.random(),
+    r: rand(1.0, 2.8),
+    vy: -rand(0.00012, 0.00038),
+    vx: rand(-0.00012, 0.00012),
+    ph: rand(0, Math.PI * 2),
+    isCross: Math.random() > 0.45,
+    gold: Math.random() > 0.45
+  }));
+
+  // 1: Ghosts (translucent floating mini-ghost silhouettes)
+  const ghosts = Array.from({ length: 7 }, () => ({
+    x: Math.random(), y: Math.random(),
+    sz: rand(14, 24),
+    vy: -rand(0.00028, 0.00062),
+    drift: rand(10, 26),
+    ph: rand(0, Math.PI * 2),
+    alpha: rand(0.14, 0.28)
+  }));
+
+  // 2: Smoke (soft drifting curling smoke puffs on black)
+  const smoke = Array.from({ length: 14 }, () => ({
+    x: Math.random(), y: Math.random(),
+    r: rand(46, 110),
+    vx: rand(-0.00018, 0.00024),
+    vy: -rand(0.00015, 0.00038),
+    ph: rand(0, Math.PI * 2),
+    alpha: rand(0.045, 0.095)
+  }));
+
+  // 3: Bats (tiny flapping silhouetted bats gliding sideways)
+  const bats = Array.from({ length: 6 }, () => ({
+    x: Math.random(), y: rand(0.08, 0.85),
+    sz: rand(8, 14),
+    vx: (Math.random() > 0.5 ? 1 : -1) * rand(0.00045, 0.00095),
+    ph: rand(0, Math.PI * 2),
+    alpha: rand(0.22, 0.38)
+  }));
+
+  // 4: Embers (warm glowing orange-gold sparks drifting upward)
+  const embers = Array.from({ length: 24 }, () => ({
+    x: Math.random(), y: Math.random(),
+    r: rand(1.0, 2.6),
+    vy: -rand(0.00055, 0.0013),
+    vx: rand(-0.00022, 0.00022),
+    ph: rand(0, Math.PI * 2)
+  }));
+
+  // 5: Spirit Orbs (soft cyan/white glowing floating orbs)
+  const orbs = Array.from({ length: 12 }, () => ({
+    x: Math.random(), y: Math.random(),
+    r: rand(5, 13),
+    vx: rand(-0.0002, 0.0002),
+    vy: -rand(0.0002, 0.00048),
+    ph: rand(0, Math.PI * 2)
+  }));
+
+  // 6: Crescent Moons (tiny drifting glowing crescents)
+  const moons = Array.from({ length: 5 }, () => ({
+    x: Math.random(), y: Math.random(),
+    sz: rand(8, 13),
+    vy: -rand(0.00008, 0.0002),
+    vx: rand(-0.00006, 0.00006),
+    ph: rand(0, Math.PI * 2),
+    rot: rand(-0.5, 0.5)
+  }));
+
+  // 7: Arcane Dust (tiny twinkling violet/silver dust motes)
+  const dust = Array.from({ length: 34 }, () => ({
+    x: Math.random(), y: Math.random(),
+    r: rand(0.7, 1.8),
+    vx: rand(-0.0003, 0.0003),
+    vy: rand(-0.0003, 0.00018),
+    ph: rand(0, Math.PI * 2)
+  }));
+
+  function getFx() {
+    const f = window.__mammadtoBgFx;
+    if (f && typeof f === "object") return f;
+    return { 0: true, 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true };
+  }
+
+  function stepParticles() {
+    for (const s of stars) {
+      s.x = (s.x + s.vx + 1) % 1;
+      s.y = (s.y + s.vy + 1) % 1;
+    }
+    for (const g of ghosts) {
+      g.y -= -g.vy;
+      if (g.y < -0.1) { g.y = 1.08; g.x = Math.random(); }
+    }
+    for (const m of smoke) {
+      m.x = (m.x + m.vx + 1) % 1;
+      m.y -= -m.vy;
+      if (m.y < -0.22) { m.y = 1.2; m.x = Math.random(); }
+    }
+    for (const b of bats) {
+      b.x += b.vx;
+      if (b.x > 1.12) b.x = -0.12;
+      if (b.x < -0.12) b.x = 1.12;
+    }
+    for (const e of embers) {
+      e.x = (e.x + e.vx + 1) % 1;
+      e.y += e.vy;
+      if (e.y < -0.05) { e.y = 1.05; e.x = Math.random(); }
+    }
+    for (const o of orbs) {
+      o.x = (o.x + o.vx + 1) % 1;
+      o.y += o.vy;
+      if (o.y < -0.08) { o.y = 1.08; o.x = Math.random(); }
+    }
+    for (const mn of moons) {
+      mn.x = (mn.x + mn.vx + 1) % 1;
+      mn.y += mn.vy;
+      if (mn.y < -0.08) { mn.y = 1.08; mn.x = Math.random(); }
+    }
+    for (const d of dust) {
+      d.x = (d.x + d.vx + 1) % 1;
+      d.y = (d.y + d.vy + 1) % 1;
+    }
+  }
+
+  function drawStar(ctx, x, y, r, color, alpha) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r * 2.2);
+    ctx.quadraticCurveTo(x, y, x + r * 2.2, y);
+    ctx.quadraticCurveTo(x, y, x, y + r * 2.2);
+    ctx.quadraticCurveTo(x, y, x - r * 2.2, y);
+    ctx.quadraticCurveTo(x, y, x, y - r * 2.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawGhost(ctx, x, y, sz, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+    const grd = ctx.createRadialGradient(0, -sz * 0.15, sz * 0.1, 0, 0, sz * 1.1);
+    grd.addColorStop(0, "rgba(230,245,255,0.95)");
+    grd.addColorStop(0.65, "rgba(186,230,253,0.45)");
+    grd.addColorStop(1, "rgba(186,230,253,0)");
+    ctx.fillStyle = grd;
+    ctx.beginPath();
+    ctx.arc(0, -sz * 0.12, sz * 0.56, Math.PI, 0, false);
+    ctx.lineTo(sz * 0.56, sz * 0.55);
+    ctx.quadraticCurveTo(sz * 0.34, sz * 0.35, sz * 0.18, sz * 0.58);
+    ctx.quadraticCurveTo(0, sz * 0.35, -sz * 0.18, sz * 0.58);
+    ctx.quadraticCurveTo(-sz * 0.36, sz * 0.35, -sz * 0.56, sz * 0.55);
+    ctx.closePath();
+    ctx.fill();
+    // tiny dark eyes
+    ctx.fillStyle = "rgba(15,23,42,0.75)";
+    ctx.beginPath();
+    ctx.arc(-sz * 0.17, -sz * 0.12, sz * 0.08, 0, Math.PI * 2);
+    ctx.arc(sz * 0.17, -sz * 0.12, sz * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBat(ctx, x, y, sz, flap, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "#cbd5e1";
+    const wy = Math.sin(flap) * sz * 0.55;
+    ctx.beginPath();
+    ctx.moveTo(0, -sz * 0.18);
+    ctx.quadraticCurveTo(-sz * 0.6, -sz * 0.7 + wy, -sz * 1.15, wy);
+    ctx.quadraticCurveTo(-sz * 0.65, sz * 0.25 + wy * 0.3, -sz * 0.25, sz * 0.2);
+    ctx.lineTo(0, sz * 0.36);
+    ctx.lineTo(sz * 0.25, sz * 0.2);
+    ctx.quadraticCurveTo(sz * 0.65, sz * 0.25 + wy * 0.3, sz * 1.15, wy);
+    ctx.quadraticCurveTo(sz * 0.6, -sz * 0.7 + wy, 0, -sz * 0.18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawMoon(ctx, x, y, sz, rot, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "#e2e8f0";
+    ctx.beginPath();
+    ctx.arc(0, 0, sz, 0.25 * Math.PI, 1.75 * Math.PI, false);
+    ctx.quadraticCurveTo(-sz * 0.2, 0, sz * 0.707, sz * 0.707);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function renderTo(ctx, t, fx) {
+    ctx.clearRect(0, 0, W, H);
+
+    // 2: Smoke (draw first behind crisp elements)
+    if (fx[2]) {
+      for (const m of smoke) {
+        const px = m.x * W + Math.sin(t * 0.0004 + m.ph) * 20;
+        const py = m.y * H;
+        const grd = ctx.createRadialGradient(px, py, m.r * 0.12, px, py, m.r);
+        grd.addColorStop(0, `rgba(203,213,225,${m.alpha})`);
+        grd.addColorStop(0.55, `rgba(148,163,184,${m.alpha * 0.45})`);
+        grd.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = grd;
+        ctx.beginPath();
+        ctx.arc(px, py, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 5: Spirit Orbs
+    if (fx[5]) {
+      for (const o of orbs) {
+        const px = o.x * W + Math.sin(t * 0.001 + o.ph) * 14;
+        const py = o.y * H;
+        const a = 0.14 + 0.09 * Math.sin(t * 0.002 + o.ph);
+        const grd = ctx.createRadialGradient(px, py, 0, px, py, o.r * 2.2);
+        grd.addColorStop(0, `rgba(186,242,255,${a * 1.4})`);
+        grd.addColorStop(0.45, `rgba(56,189,248,${a * 0.55})`);
+        grd.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = grd;
+        ctx.beginPath();
+        ctx.arc(px, py, o.r * 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 0: Stars
+    if (fx[0]) {
+      for (const s of stars) {
+        const a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 0.0022 + s.ph));
+        const col = s.gold ? "#f6e3be" : "#e2e8f0";
+        if (s.isCross) drawStar(ctx, s.x * W, s.y * H, s.r, col, a * 0.72);
+        else {
+          ctx.save();
+          ctx.globalAlpha = a * 0.85;
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(s.x * W, s.y * H, s.r * 0.9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
+    // 6: Crescent Moons
+    if (fx[6]) {
+      for (const mn of moons) {
+        const a = 0.22 + 0.12 * Math.sin(t * 0.0012 + mn.ph);
+        drawMoon(ctx, mn.x * W, mn.y * H, mn.sz, mn.rot + Math.sin(t * 0.0005 + mn.ph) * 0.15, a);
+      }
+    }
+
+    // 1: Ghosts
+    if (fx[1]) {
+      for (const g of ghosts) {
+        const px = g.x * W + Math.sin(t * 0.0011 + g.ph) * g.drift;
+        const py = g.y * H;
+        drawGhost(ctx, px, py, g.sz, g.alpha);
+      }
+    }
+
+    // 3: Bats
+    if (fx[3]) {
+      for (const b of bats) {
+        const py = b.y * H + Math.sin(t * 0.0024 + b.ph) * 14;
+        drawBat(ctx, b.x * W, py, b.sz, t * 0.011 + b.ph, b.alpha);
+      }
+    }
+
+    // 4: Embers
+    if (fx[4]) {
+      for (const e of embers) {
+        const a = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(t * 0.004 + e.ph));
+        const px = e.x * W + Math.sin(t * 0.0018 + e.ph) * 8;
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.fillStyle = "#fb923c";
+        ctx.shadowColor = "#f97316";
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(px, e.y * H, e.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // 7: Arcane Dust
+    if (fx[7]) {
+      for (const d of dust) {
+        const a = 0.16 + 0.34 * (0.5 + 0.5 * Math.sin(t * 0.003 + d.ph));
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.fillStyle = "#c4b5fd";
+        ctx.beginPath();
+        ctx.arc(d.x * W, d.y * H, d.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  function loop(t) {
+    if (!document.hidden) {
+      stepParticles();
+      const fx = getFx();
+      const ouijaOpen = ouijaOverlay && ouijaOverlay.classList.contains("open");
+      if (ouijaOpen && ouijaCanvas) {
+        renderTo(ouijaCanvas.getContext("2d"), t, fx);
+      } else if (mainCanvas) {
+        renderTo(mainCanvas.getContext("2d"), t, fx);
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
 })();
 </script>
 
